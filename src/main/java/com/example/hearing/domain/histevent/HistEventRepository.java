@@ -10,4 +10,6 @@ public interface HistEventRepository extends JpaRepository<HistEvent, Long> {
      * images/videos 컬렉션은 lazy 로딩이며 @BatchSize로 N+1을 피한다.
      */
     List<HistEvent> findAllByOrderByEventDateDesc();
+
+    boolean existsByEventName(String eventName);
 }

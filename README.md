@@ -61,6 +61,17 @@ psql -U postgres -d hearing -c "GRANT ALL ON SCHEMA public TO hearing;"
 
 서버는 `http://localhost:8080`에서 동작. 첫 실행 시 Flyway가 `V1__init.sql`을 적용한다.
 
+### 4. 한국사 시드 (1회)
+
+빈 DB에 한국사 38건을 위키백과에서 자동 수집해 채워넣는다.
+이미 동일 이름 사건이 있으면 스킵하므로 여러 번 돌려도 안전.
+
+```powershell
+.\gradlew bootRun --args='--spring.profiles.active=seed'
+```
+
+시드 작업 후 자동 종료. 결과 통계가 로그에 출력된다 (예: `삽입 38건 (이미지 있음 26, 이미지 없음 12)`). 위키 페이지를 못 찾거나 이미지가 없는 사건은 추후 공공데이터 API(`contents.history.go.kr`, `archive.much.go.kr`)로 보완 예정.
+
 ## 엔드포인트 (현재 단계)
 
 | Method | Path | 설명 |
@@ -73,7 +84,10 @@ psql -U postgres -d hearing -c "GRANT ALL ON SCHEMA public TO hearing;"
 
 - [ ] 사건 등록/수정/삭제 (`POST/PUT/DELETE /hist-events`) — F301
 - [ ] 미디어 업로드 (`POST /files/upload/:eventId`) — F302
-- [ ] 위키미디어 / 국사편찬위 / 대한민국역사박물관 외부 API 연동 (Step 3)
+- [x] 위키백과 외부 API 연동 (한국사 시드 — 26/38 이미지)
+- [ ] 위키미디어 Commons API로 이미지 라이선스 정확히 조회 (현재 모두 OTHER)
+- [ ] 누락 12건 보완: 국사편찬위 / 대한민국역사박물관 API
+- [ ] 세계사 시드 (en.wikipedia.org)
 - [ ] 공지사항·업데이트 엔드포인트
 - [ ] 인증·권한 (admin)
 - [ ] 다국어(한·영) 컨텐츠 응답
