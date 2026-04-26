@@ -17,6 +17,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 
 @Entity
 @Table(name = "hist_event")
@@ -56,11 +57,14 @@ public class HistEvent {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
+    // BatchSize로 N+1 회피하면서 두 컬렉션을 별도 쿼리로 페치 → MultipleBagFetchException 회피
     @OneToMany(mappedBy = "event", cascade = CascadeType.ALL, orphanRemoval = true)
+    @BatchSize(size = 50)
     @Builder.Default
     private List<HistImage> images = new ArrayList<>();
 
     @OneToMany(mappedBy = "event", cascade = CascadeType.ALL, orphanRemoval = true)
+    @BatchSize(size = 50)
     @Builder.Default
     private List<HistVideo> videos = new ArrayList<>();
 }

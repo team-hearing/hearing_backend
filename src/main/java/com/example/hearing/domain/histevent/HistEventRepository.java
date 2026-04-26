@@ -1,15 +1,13 @@
 package com.example.hearing.domain.histevent;
 
 import java.util.List;
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface HistEventRepository extends JpaRepository<HistEvent, Long> {
 
-    @EntityGraph(attributePaths = {"images", "videos"})
+    /**
+     * 이벤트를 event_date 내림차순으로 정렬해 반환.
+     * images/videos 컬렉션은 lazy 로딩이며 @BatchSize로 N+1을 피한다.
+     */
     List<HistEvent> findAllByOrderByEventDateDesc();
-
-    @EntityGraph(attributePaths = {"images", "videos"})
-    @Override
-    java.util.Optional<HistEvent> findById(Long id);
 }
