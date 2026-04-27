@@ -59,17 +59,20 @@ public class KoreanHistorySeeder implements CommandLineRunner {
 
             ResolvedSource src = resolve(seed);
 
-            if (src.summary != null) {
-                if (src.summary.extract() != null && !src.summary.extract().isBlank()) {
-                    event.setDescription(src.summary.extract());
+            if (src == null) {
+                withoutImage++;
+                log.info("- 위키 페이지 못 찾음: {}", seed.displayName());
+            } else {
+                if (src.description != null && !src.description.isBlank()) {
+                    event.setDescription(src.description);
                 }
-                if (src.summary.imageUrl() != null) {
+                if (src.imageUrl != null) {
                     HistImage img = HistImage.builder()
                             .event(event)
-                            .url(src.summary.imageUrl())
+                            .url(src.imageUrl)
                             .alt(seed.displayName())
-                            .source(src.sourceLabel)
-                            .sourceUrl(src.summary.pageUrl())
+                            .source(src.imageSourceLabel)
+                            .sourceUrl(src.pageUrl)
                             .author("Wikipedia contributors")
                             .license(ImageLicense.OTHER)
                             .licenseUrl("https://commons.wikimedia.org/wiki/Commons:Licensing")
@@ -80,11 +83,8 @@ public class KoreanHistorySeeder implements CommandLineRunner {
                     withImage++;
                 } else {
                     withoutImage++;
-                    log.info("- 이미지 없음 ({}): {}", src.sourceLabel, seed.displayName());
+                    log.info("- 이미지 없음 ({}): {}", src.imageSourceLabel, seed.displayName());
                 }
-            } else {
-                withoutImage++;
-                log.info("- 위키 페이지 못 찾음: {}", seed.displayName());
             }
 
             repository.save(event);
@@ -97,35 +97,69 @@ public class KoreanHistorySeeder implements CommandLineRunner {
         System.exit(exit);
     }
 
+    /**
+     * 한글·영문 위키를 합성해 description은 한글 우선, 이미지는 한글 없으면 영문에서 가져온다.
+     *
+     * 영문 페이지 발견 우선순위:
+     *   a. 한글 페이지의 langlinks에서 영문 제목 추출 (정밀)
+     *   b. 영문 위키 opensearch(displayName) (한국어 키워드 매칭은 약하지만 시도)
+     */
     private ResolvedSource resolve(KoreanEventSeed seed) {
-        // 1) 직접 wikiTitle 한글 요약
-        Optional<WikipediaClient.PageSummary> direct = wikipedia.getKoreanSummary(seed.wikiTitle());
-        if (direct.isPresent()) {
-            return new ResolvedSource(direct.get(), "Wikipedia (한국어)");
-        }
-
-        // 2) 한글 검색
-        Optional<String> koTitle = wikipedia.searchKoreanTopMatch(seed.displayName());
-        if (koTitle.isPresent()) {
-            Optional<WikipediaClient.PageSummary> hit = wikipedia.getKoreanSummary(koTitle.get());
-            if (hit.isPresent()) {
-                log.info("  ↳ 한글 검색 매칭 [{}] for {}", koTitle.get(), seed.displayName());
-                return new ResolvedSource(hit.get(), "Wikipedia (한국어)");
+        String resolvedKoTitle = null;
+        WikipediaClient.PageSummary ko = wikipedia.getKoreanSummary(seed.wikiTitle()).orElse(null);
+        if (ko != null) {
+            resolvedKoTitle = seed.wikiTitle();
+        } else {
+            Optional<String> koTitle = wikipedia.searchKoreanTopMatch(seed.displayName());
+            if (koTitle.isPresent()) {
+                ko = wikipedia.getKoreanSummary(koTitle.get()).orElse(null);
+                if (ko != null) {
+                    resolvedKoTitle = koTitle.get();
+                    log.info("  ↳ 한글 검색 매칭 [{}] for {}", koTitle.get(), seed.displayName());
+                }
             }
         }
 
-        // 3) 영문 검색
-        Optional<String> enTitle = wikipedia.searchEnglishTopMatch(seed.displayName());
-        if (enTitle.isPresent()) {
-            Optional<WikipediaClient.PageSummary> hit = wikipedia.getEnglishSummary(enTitle.get());
-            if (hit.isPresent()) {
-                log.info("  ↳ 영문 검색 매칭 [{}] for {}", enTitle.get(), seed.displayName());
-                return new ResolvedSource(hit.get(), "Wikipedia (English)");
+        WikipediaClient.PageSummary en = null;
+        if (ko == null || !ko.hasImage()) {
+            // a. 한글 페이지의 langlinks
+            if (resolvedKoTitle != null) {
+                Optional<String> enFromLink = wikipedia.getEnglishLink(resolvedKoTitle);
+                if (enFromLink.isPresent()) {
+                    en = wikipedia.getEnglishSummary(enFromLink.get()).orElse(null);
+                    if (en != null) log.info("  ↳ langlinks 매칭 [{}] for {}", enFromLink.get(), seed.displayName());
+                }
+            }
+            // b. opensearch fallback
+            if (en == null) {
+                Optional<String> enTitle = wikipedia.searchEnglishTopMatch(seed.displayName());
+                if (enTitle.isPresent()) {
+                    en = wikipedia.getEnglishSummary(enTitle.get()).orElse(null);
+                    if (en != null) log.info("  ↳ 영문 검색 매칭 [{}] for {}", enTitle.get(), seed.displayName());
+                }
             }
         }
 
-        return new ResolvedSource(null, null);
+        if (ko == null && en == null) return null;
+
+        String desc =
+                (ko != null && ko.extract() != null && !ko.extract().isBlank()) ? ko.extract() :
+                (en != null && en.extract() != null && !en.extract().isBlank()) ? en.extract() : null;
+
+        boolean koHasImg = ko != null && ko.hasImage();
+        boolean enHasImg = en != null && en.hasImage();
+
+        String imageUrl = koHasImg ? ko.imageUrl() : enHasImg ? en.imageUrl() : null;
+        String pageUrl = koHasImg ? ko.pageUrl() :
+                         enHasImg ? en.pageUrl() :
+                         (ko != null) ? ko.pageUrl() :
+                         (en != null) ? en.pageUrl() : null;
+        String imageSourceLabel = koHasImg ? "Wikipedia (한국어)" :
+                                  enHasImg ? "Wikipedia (English)" :
+                                  (ko != null) ? "Wikipedia (한국어)" : "Wikipedia (English)";
+
+        return new ResolvedSource(desc, pageUrl, imageUrl, imageSourceLabel);
     }
 
-    private record ResolvedSource(WikipediaClient.PageSummary summary, String sourceLabel) {}
+    private record ResolvedSource(String description, String pageUrl, String imageUrl, String imageSourceLabel) {}
 }

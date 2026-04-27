@@ -26,6 +26,7 @@ public class WikipediaClient {
     private static final String EN_SUMMARY = "https://en.wikipedia.org/api/rest_v1/page/summary/";
     private static final String KO_OPENSEARCH = "https://ko.wikipedia.org/w/api.php?action=opensearch&format=json&limit=1&search=";
     private static final String EN_OPENSEARCH = "https://en.wikipedia.org/w/api.php?action=opensearch&format=json&limit=1&search=";
+    private static final String KO_LANGLINKS = "https://ko.wikipedia.org/w/api.php?action=query&prop=langlinks&lllang=en&format=json&titles=";
 
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -52,8 +53,45 @@ public class WikipediaClient {
         return searchTopMatch(EN_OPENSEARCH, query);
     }
 
+    /**
+     * 한글 위키 페이지의 langlinks에서 동일 주제의 영문 페이지 제목을 가져온다.
+     * 예: "박근혜 대통령 탄핵" → "Impeachment of Park Geun-hye"
+     */
+    @SuppressWarnings("unchecked")
+    public Optional<String> getEnglishLink(String koTitle) {
+        String encoded = urlPath(koTitle);
+        URI uri = URI.create(KO_LANGLINKS + encoded);
+        HttpRequest req = HttpRequest.newBuilder(uri)
+                .header("Accept", "application/json")
+                .header("User-Agent", "Hearing/0.1 (https://github.com/team-hearing) bot")
+                .timeout(Duration.ofSeconds(15))
+                .GET()
+                .build();
+        try {
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (res.statusCode() != 200) return Optional.empty();
+            java.util.Map<String, Object> root = mapper.readValue(res.body(), java.util.Map.class);
+            java.util.Map<String, Object> query = (java.util.Map<String, Object>) root.get("query");
+            if (query == null) return Optional.empty();
+            java.util.Map<String, Object> pages = (java.util.Map<String, Object>) query.get("pages");
+            if (pages == null || pages.isEmpty()) return Optional.empty();
+            for (Object pageVal : pages.values()) {
+                java.util.Map<String, Object> page = (java.util.Map<String, Object>) pageVal;
+                List<java.util.Map<String, Object>> ll = (List<java.util.Map<String, Object>>) page.get("langlinks");
+                if (ll != null && !ll.isEmpty()) {
+                    Object t = ll.get(0).get("*");
+                    if (t != null) return Optional.of(t.toString());
+                }
+            }
+            return Optional.empty();
+        } catch (Exception e) {
+            log.warn("Wikipedia langlinks failed for {}: {}", koTitle, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
     private Optional<PageSummary> fetchSummary(String base, String title, String lang) {
-        String encoded = URLEncoder.encode(title, StandardCharsets.UTF_8);
+        String encoded = urlPath(title);
         URI uri = URI.create(base + encoded);
         HttpRequest req = HttpRequest.newBuilder(uri)
                 .header("Accept", "application/json")
@@ -76,7 +114,8 @@ public class WikipediaClient {
     }
 
     private Optional<String> searchTopMatch(String openSearchUrl, String query) {
-        String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8);
+        // opensearch는 form-encoded 쿼리 파라미터라 + 그대로 OK이지만 통일성 위해 urlPath 사용.
+        String encoded = urlPath(query);
         URI uri = URI.create(openSearchUrl + encoded);
         HttpRequest req = HttpRequest.newBuilder(uri)
                 .header("Accept", "application/json")
@@ -97,6 +136,11 @@ public class WikipediaClient {
             log.warn("Wikipedia opensearch failed for {}: {}", query, e.getMessage());
             return Optional.empty();
         }
+    }
+
+    /** URLEncoder는 form-urlencoded라 공백을 "+"로 만든다. 위키 path는 "%20" 또는 "_"를 기대. */
+    private static String urlPath(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     private static String truncate(String s, int n) {
