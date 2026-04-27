@@ -9,20 +9,23 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * 위키백과 REST API에서 페이지 요약(썸네일·설명·링크) 조회.
- * - ko.wikipedia.org → 한국사
- * - 결과 없으면 호출부가 다음 시드로 진행
+ * 위키백과 REST + opensearch API.
+ * 시드 fallback 순서: 직접 wikiTitle 요약 → 한글 검색 매칭 → 영문 검색+요약.
  */
 @Component
 @Slf4j
 public class WikipediaClient {
 
-    private static final String KO_BASE = "https://ko.wikipedia.org/api/rest_v1/page/summary/";
+    private static final String KO_SUMMARY = "https://ko.wikipedia.org/api/rest_v1/page/summary/";
+    private static final String EN_SUMMARY = "https://en.wikipedia.org/api/rest_v1/page/summary/";
+    private static final String KO_OPENSEARCH = "https://ko.wikipedia.org/w/api.php?action=opensearch&format=json&limit=1&search=";
+    private static final String EN_OPENSEARCH = "https://en.wikipedia.org/w/api.php?action=opensearch&format=json&limit=1&search=";
 
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -32,8 +35,26 @@ public class WikipediaClient {
     private final ObjectMapper mapper = new ObjectMapper();
 
     public Optional<PageSummary> getKoreanSummary(String title) {
+        return fetchSummary(KO_SUMMARY, title, "ko");
+    }
+
+    public Optional<PageSummary> getEnglishSummary(String title) {
+        return fetchSummary(EN_SUMMARY, title, "en");
+    }
+
+    /** 한글 위키에서 검색어와 가장 매칭되는 페이지 제목 1건 반환. */
+    public Optional<String> searchKoreanTopMatch(String query) {
+        return searchTopMatch(KO_OPENSEARCH, query);
+    }
+
+    /** 영문 위키에서 검색어와 가장 매칭되는 페이지 제목 1건 반환. */
+    public Optional<String> searchEnglishTopMatch(String query) {
+        return searchTopMatch(EN_OPENSEARCH, query);
+    }
+
+    private Optional<PageSummary> fetchSummary(String base, String title, String lang) {
         String encoded = URLEncoder.encode(title, StandardCharsets.UTF_8);
-        URI uri = URI.create(KO_BASE + encoded);
+        URI uri = URI.create(base + encoded);
         HttpRequest req = HttpRequest.newBuilder(uri)
                 .header("Accept", "application/json")
                 .header("User-Agent", "Hearing/0.1 (https://github.com/team-hearing) bot")
@@ -42,19 +63,44 @@ public class WikipediaClient {
                 .build();
         try {
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (res.statusCode() == 404) {
-                log.warn("Wikipedia 404: {}", title);
-                return Optional.empty();
-            }
+            if (res.statusCode() == 404) return Optional.empty();
             if (res.statusCode() != 200) {
-                log.warn("Wikipedia {} for {}: {}", res.statusCode(), title, res.body());
+                log.warn("Wikipedia[{}] {} for {}: {}", lang, res.statusCode(), title, truncate(res.body(), 200));
                 return Optional.empty();
             }
             return Optional.of(mapper.readValue(res.body(), PageSummary.class));
         } catch (Exception e) {
-            log.warn("Wikipedia fetch failed for {}: {}", title, e.getMessage());
+            log.warn("Wikipedia[{}] fetch failed for {}: {}", lang, title, e.getMessage());
             return Optional.empty();
         }
+    }
+
+    private Optional<String> searchTopMatch(String openSearchUrl, String query) {
+        String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8);
+        URI uri = URI.create(openSearchUrl + encoded);
+        HttpRequest req = HttpRequest.newBuilder(uri)
+                .header("Accept", "application/json")
+                .header("User-Agent", "Hearing/0.1 (https://github.com/team-hearing) bot")
+                .timeout(Duration.ofSeconds(15))
+                .GET()
+                .build();
+        try {
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (res.statusCode() != 200) return Optional.empty();
+            // opensearch 응답: [query, [titles], [descs], [urls]]
+            List<?> root = mapper.readValue(res.body(), List.class);
+            if (root.size() < 2) return Optional.empty();
+            Object titles = root.get(1);
+            if (!(titles instanceof List<?> list) || list.isEmpty()) return Optional.empty();
+            return Optional.ofNullable(list.get(0)).map(Object::toString);
+        } catch (Exception e) {
+            log.warn("Wikipedia opensearch failed for {}: {}", query, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private static String truncate(String s, int n) {
+        return s == null || s.length() <= n ? s : s.substring(0, n) + "…";
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -83,6 +129,10 @@ public class WikipediaClient {
             if (originalimage != null && originalimage.source != null) return originalimage.source;
             if (thumbnail != null && thumbnail.source != null) return thumbnail.source;
             return null;
+        }
+
+        public boolean hasImage() {
+            return imageUrl() != null;
         }
     }
 }

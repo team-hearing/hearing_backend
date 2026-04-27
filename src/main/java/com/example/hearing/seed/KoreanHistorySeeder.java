@@ -14,10 +14,14 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 /**
- * "seed" 프로파일로 띄울 때 한국사 38건을 위키백과에서 자동 수집해 DB에 적재한 뒤 종료한다.
- * 운영/dev에서는 Bean으로 등록되지 않는다.
+ * "seed" 프로파일: 한국사 38건을 다단계 fallback으로 위키백과에서 자동 수집해 DB에 적재 후 종료.
  *
- *   ./gradlew bootRun --args='--spring.profiles.active=seed'
+ * Fallback 순서 (앞 단계 성공 시 다음 단계는 스킵):
+ *   1. 직접 wikiTitle (한글)
+ *   2. 한글 위키 opensearch(displayName) 결과 페이지의 요약
+ *   3. 영문 위키 opensearch(displayName) 결과 페이지의 요약
+ *
+ * 이미지가 없는 페이지면 description만이라도 채운다.
  */
 @Component
 @Profile("seed")
@@ -31,8 +35,6 @@ public class KoreanHistorySeeder implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        // @Transactional 제거: System.exit가 메서드 종료 전 트랜잭션 commit을 막아 데이터가 롤백됨.
-        // 각 repository.save()는 Spring Data JPA의 기본 단일 트랜잭션으로 안전하게 commit된다.
         long existing = repository.count();
         log.info("Seed 시작 — 기존 hist_event 행수: {}", existing);
 
@@ -41,7 +43,6 @@ public class KoreanHistorySeeder implements CommandLineRunner {
         int withoutImage = 0;
 
         for (KoreanEventSeed seed : KoreanHistorySeedData.EVENTS) {
-            // 동일 이름 사건이 이미 있으면 스킵
             if (repository.existsByEventName(seed.displayName())) {
                 log.info("- 스킵 (이미 존재): {}", seed.displayName());
                 continue;
@@ -56,22 +57,21 @@ public class KoreanHistorySeeder implements CommandLineRunner {
                     .updatedAt(OffsetDateTime.now())
                     .build();
 
-            Optional<WikipediaClient.PageSummary> summaryOpt = wikipedia.getKoreanSummary(seed.wikiTitle());
-            if (summaryOpt.isPresent()) {
-                WikipediaClient.PageSummary s = summaryOpt.get();
-                if (s.extract() != null && !s.extract().isBlank()) {
-                    event.setDescription(s.extract());
+            ResolvedSource src = resolve(seed);
+
+            if (src.summary != null) {
+                if (src.summary.extract() != null && !src.summary.extract().isBlank()) {
+                    event.setDescription(src.summary.extract());
                 }
-                String imgUrl = s.imageUrl();
-                if (imgUrl != null) {
+                if (src.summary.imageUrl() != null) {
                     HistImage img = HistImage.builder()
                             .event(event)
-                            .url(imgUrl)
+                            .url(src.summary.imageUrl())
                             .alt(seed.displayName())
-                            .source("Wikipedia (한국어)")
-                            .sourceUrl(s.pageUrl())
+                            .source(src.sourceLabel)
+                            .sourceUrl(src.summary.pageUrl())
                             .author("Wikipedia contributors")
-                            .license(ImageLicense.OTHER) // 보수적 — 실제 라이선스는 추후 검토 필요
+                            .license(ImageLicense.OTHER)
                             .licenseUrl("https://commons.wikimedia.org/wiki/Commons:Licensing")
                             .primary(true)
                             .createdAt(OffsetDateTime.now())
@@ -80,11 +80,11 @@ public class KoreanHistorySeeder implements CommandLineRunner {
                     withImage++;
                 } else {
                     withoutImage++;
-                    log.info("- 이미지 없음: {}", seed.displayName());
+                    log.info("- 이미지 없음 ({}): {}", src.sourceLabel, seed.displayName());
                 }
             } else {
                 withoutImage++;
-                log.info("- 위키 페이지 없음: {}", seed.displayName());
+                log.info("- 위키 페이지 못 찾음: {}", seed.displayName());
             }
 
             repository.save(event);
@@ -92,10 +92,40 @@ public class KoreanHistorySeeder implements CommandLineRunner {
         }
 
         log.info("Seed 종료 — 삽입 {}건 (이미지 있음 {}, 이미지 없음 {})", inserted, withImage, withoutImage);
-
-        // 시드 작업 후 자동 종료
         log.info("Seed 완료 → 애플리케이션 종료");
         int exit = org.springframework.boot.SpringApplication.exit(context, () -> 0);
         System.exit(exit);
     }
+
+    private ResolvedSource resolve(KoreanEventSeed seed) {
+        // 1) 직접 wikiTitle 한글 요약
+        Optional<WikipediaClient.PageSummary> direct = wikipedia.getKoreanSummary(seed.wikiTitle());
+        if (direct.isPresent()) {
+            return new ResolvedSource(direct.get(), "Wikipedia (한국어)");
+        }
+
+        // 2) 한글 검색
+        Optional<String> koTitle = wikipedia.searchKoreanTopMatch(seed.displayName());
+        if (koTitle.isPresent()) {
+            Optional<WikipediaClient.PageSummary> hit = wikipedia.getKoreanSummary(koTitle.get());
+            if (hit.isPresent()) {
+                log.info("  ↳ 한글 검색 매칭 [{}] for {}", koTitle.get(), seed.displayName());
+                return new ResolvedSource(hit.get(), "Wikipedia (한국어)");
+            }
+        }
+
+        // 3) 영문 검색
+        Optional<String> enTitle = wikipedia.searchEnglishTopMatch(seed.displayName());
+        if (enTitle.isPresent()) {
+            Optional<WikipediaClient.PageSummary> hit = wikipedia.getEnglishSummary(enTitle.get());
+            if (hit.isPresent()) {
+                log.info("  ↳ 영문 검색 매칭 [{}] for {}", enTitle.get(), seed.displayName());
+                return new ResolvedSource(hit.get(), "Wikipedia (English)");
+            }
+        }
+
+        return new ResolvedSource(null, null);
+    }
+
+    private record ResolvedSource(WikipediaClient.PageSummary summary, String sourceLabel) {}
 }
