@@ -27,6 +27,8 @@ public class WikipediaClient {
     private static final String KO_OPENSEARCH = "https://ko.wikipedia.org/w/api.php?action=opensearch&format=json&limit=1&search=";
     private static final String EN_OPENSEARCH = "https://en.wikipedia.org/w/api.php?action=opensearch&format=json&limit=1&search=";
     private static final String KO_LANGLINKS = "https://ko.wikipedia.org/w/api.php?action=query&prop=langlinks&lllang=en&format=json&titles=";
+    private static final String KO_MEDIA = "https://ko.wikipedia.org/api/rest_v1/page/media-list/";
+    private static final String EN_MEDIA = "https://en.wikipedia.org/api/rest_v1/page/media-list/";
 
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -134,6 +136,45 @@ public class WikipediaClient {
             return Optional.ofNullable(list.get(0)).map(Object::toString);
         } catch (Exception e) {
             log.warn("Wikipedia opensearch failed for {}: {}", query, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 페이지 본문에 사용된 이미지 첫 번째 URL.
+     * summary thumbnail이 없는 페이지에서 보완용으로 호출.
+     */
+    public Optional<String> firstMediaImage(String title, String lang) {
+        String base = "ko".equals(lang) ? KO_MEDIA : EN_MEDIA;
+        URI uri = URI.create(base + urlPath(title));
+        HttpRequest req = HttpRequest.newBuilder(uri)
+                .header("Accept", "application/json")
+                .header("User-Agent", "Hearing/0.1 (https://github.com/team-hearing) bot")
+                .timeout(Duration.ofSeconds(15))
+                .GET()
+                .build();
+        try {
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (res.statusCode() != 200) return Optional.empty();
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> root = mapper.readValue(res.body(), java.util.Map.class);
+            @SuppressWarnings("unchecked")
+            List<java.util.Map<String, Object>> items = (List<java.util.Map<String, Object>>) root.get("items");
+            if (items == null) return Optional.empty();
+            for (java.util.Map<String, Object> item : items) {
+                if (!"image".equals(item.get("type"))) continue;
+                @SuppressWarnings("unchecked")
+                List<java.util.Map<String, Object>> srcset = (List<java.util.Map<String, Object>>) item.get("srcset");
+                if (srcset == null || srcset.isEmpty()) continue;
+                Object src = srcset.get(0).get("src");
+                if (src == null) continue;
+                String url = src.toString();
+                if (url.startsWith("//")) url = "https:" + url;
+                return Optional.of(url);
+            }
+            return Optional.empty();
+        } catch (Exception e) {
+            log.warn("Wikipedia media-list[{}] failed for {}: {}", lang, title, e.getMessage());
             return Optional.empty();
         }
     }

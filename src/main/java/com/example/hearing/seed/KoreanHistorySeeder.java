@@ -142,6 +142,36 @@ public class KoreanHistorySeeder implements CommandLineRunner {
 
         if (ko == null && en == null) return null;
 
+        // media-list 보완: summary thumbnail 없는 페이지에서 본문 첫 이미지로 폴백
+        String mediaImageUrl = null;
+        String mediaPageUrl = null;
+        String mediaSourceLabel = null;
+        boolean koHasThumb = ko != null && ko.hasImage();
+        boolean enHasThumb = en != null && en.hasImage();
+        if (!koHasThumb && !enHasThumb) {
+            if (ko != null && resolvedKoTitle != null) {
+                Optional<String> img = wikipedia.firstMediaImage(resolvedKoTitle, "ko");
+                if (img.isPresent()) {
+                    mediaImageUrl = img.get();
+                    mediaPageUrl = ko.pageUrl();
+                    mediaSourceLabel = "Wikipedia (한국어)";
+                    log.info("  ↳ media-list[ko] 매칭 for {}", seed.displayName());
+                }
+            }
+            if (mediaImageUrl == null && en != null) {
+                String enTitle = en.title() != null ? en.title() : null;
+                if (enTitle != null) {
+                    Optional<String> img = wikipedia.firstMediaImage(enTitle, "en");
+                    if (img.isPresent()) {
+                        mediaImageUrl = img.get();
+                        mediaPageUrl = en.pageUrl();
+                        mediaSourceLabel = "Wikipedia (English)";
+                        log.info("  ↳ media-list[en] 매칭 for {}", seed.displayName());
+                    }
+                }
+            }
+        }
+
         String desc =
                 (ko != null && ko.extract() != null && !ko.extract().isBlank()) ? ko.extract() :
                 (en != null && en.extract() != null && !en.extract().isBlank()) ? en.extract() : null;
@@ -149,14 +179,21 @@ public class KoreanHistorySeeder implements CommandLineRunner {
         boolean koHasImg = ko != null && ko.hasImage();
         boolean enHasImg = en != null && en.hasImage();
 
-        String imageUrl = koHasImg ? ko.imageUrl() : enHasImg ? en.imageUrl() : null;
-        String pageUrl = koHasImg ? ko.pageUrl() :
-                         enHasImg ? en.pageUrl() :
-                         (ko != null) ? ko.pageUrl() :
-                         (en != null) ? en.pageUrl() : null;
-        String imageSourceLabel = koHasImg ? "Wikipedia (한국어)" :
-                                  enHasImg ? "Wikipedia (English)" :
-                                  (ko != null) ? "Wikipedia (한국어)" : "Wikipedia (English)";
+        String imageUrl =
+                koHasImg ? ko.imageUrl() :
+                enHasImg ? en.imageUrl() :
+                mediaImageUrl;  // media-list 폴백
+        String pageUrl =
+                koHasImg ? ko.pageUrl() :
+                enHasImg ? en.pageUrl() :
+                mediaPageUrl != null ? mediaPageUrl :
+                (ko != null) ? ko.pageUrl() :
+                (en != null) ? en.pageUrl() : null;
+        String imageSourceLabel =
+                koHasImg ? "Wikipedia (한국어)" :
+                enHasImg ? "Wikipedia (English)" :
+                mediaSourceLabel != null ? mediaSourceLabel :
+                (ko != null) ? "Wikipedia (한국어)" : "Wikipedia (English)";
 
         return new ResolvedSource(desc, pageUrl, imageUrl, imageSourceLabel);
     }
