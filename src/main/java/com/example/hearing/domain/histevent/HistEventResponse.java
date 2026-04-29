@@ -12,6 +12,8 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record HistEventResponse(
         Long eventId,
+        EventKind eventKind,
+        String region,
         String eventName,
         String description,
         String keyFigures,
@@ -38,6 +40,8 @@ public record HistEventResponse(
                 .toList();
         return new HistEventResponse(
                 e.getEventId(),
+                e.getEventKind(),
+                e.getRegion(),
                 e.getEventName(),
                 e.getDescription(),
                 e.getKeyFigures(),

@@ -3,6 +3,8 @@ package com.example.hearing.domain.histevent;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -32,6 +34,14 @@ public class HistEvent {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "event_id")
     private Long eventId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "event_kind", nullable = false, length = 16)
+    @Builder.Default
+    private EventKind eventKind = EventKind.KOREAN;
+
+    @Column(name = "region", length = 100)
+    private String region;
 
     @Column(name = "event_name", nullable = false, length = 200)
     private String eventName;

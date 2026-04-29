@@ -12,4 +12,10 @@ public interface HistEventRepository extends JpaRepository<HistEvent, Long> {
     List<HistEvent> findAllByOrderByEventDateDesc();
 
     boolean existsByEventName(String eventName);
+
+    long countByEventKind(EventKind kind);
+
+    boolean existsByEventKindAndEventNameAndEventDate(EventKind kind, String eventName, java.time.LocalDate eventDate);
+
+    java.util.List<HistEvent> findAllByEventKindOrderByEventDateDesc(EventKind kind);
 }
