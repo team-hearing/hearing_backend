@@ -18,10 +18,18 @@ public class HistEventService {
 
     /**
      * FE timeline·admin 페이지에서 호출하는 GET /hist-events/grouped-by-year용.
-     * 결과는 연도 내림차순으로 정렬된 LinkedHashMap.
+     * 한국사 사건만 연도 내림차순 LinkedHashMap.
      */
     public Map<Integer, List<HistEventResponse>> groupedByYear() {
-        List<HistEvent> events = repository.findAllByOrderByEventDateDesc();
+        return groupByYear(repository.findAllByEventKindOrderByEventDateDesc(EventKind.KOREAN));
+    }
+
+    /** 세계사 사건만 연도 내림차순 LinkedHashMap. */
+    public Map<Integer, List<HistEventResponse>> worldGroupedByYear() {
+        return groupByYear(repository.findAllByEventKindOrderByEventDateDesc(EventKind.WORLD));
+    }
+
+    private Map<Integer, List<HistEventResponse>> groupByYear(List<HistEvent> events) {
         Map<Integer, List<HistEventResponse>> grouped = new LinkedHashMap<>();
         for (HistEvent e : events) {
             LocalDate d = e.getEventDate() != null ? e.getEventDate() : e.getStartDate();
