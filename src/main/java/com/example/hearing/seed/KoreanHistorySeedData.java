@@ -19,11 +19,11 @@ public final class KoreanHistorySeedData {
             new KoreanEventSeed("제주항공_2216편_활주로_이탈_사고", "제주항공 2216편 활주로 이탈 사고", LocalDate.of(2024, 12, 29)),
             new KoreanEventSeed("2024년_대한민국_비상계엄", "12.3 비상계엄 선포", LocalDate.of(2024, 12, 3)),
             new KoreanEventSeed("한강_(소설가)", "한강 작가 노벨상 수상", LocalDate.of(2024, 10, 10)),
-            new KoreanEventSeed("서울대학교_딥페이크_성착취물_제작_사건", "서울대 N번방 사건", LocalDate.of(2024, 5, 1), LocalDate.of(2024, 5, 1), LocalDate.of(2024, 8, 31)),
+            new KoreanEventSeed("서울대학교_딥페이크_성착취물_제작_사건", "서울대 N번방 사건", LocalDate.of(2024, 5, 1), LocalDate.of(2024, 5, 1), LocalDate.of(2024, 8, 31), "Seoul National University"),
             new KoreanEventSeed("2024년_대한민국_의료_파동", "전공의 파업", LocalDate.of(2024, 2, 19)),
 
             // 2023
-            new KoreanEventSeed("서울_서이초등학교_교사_사망_사건", "서울서이초 교사 사망 사건", LocalDate.of(2023, 7, 18)),
+            new KoreanEventSeed("서울_서이초등학교_교사_사망_사건", "서울서이초 교사 사망 사건", LocalDate.of(2023, 7, 18), LocalDate.of(2023, 7, 18), LocalDate.of(2023, 7, 18), "Korean teachers protest 2023"),
 
             // 2022
             new KoreanEventSeed("이태원_압사_사고", "이태원 참사 발생", LocalDate.of(2022, 10, 29)),
@@ -38,7 +38,7 @@ public final class KoreanHistorySeedData {
 
             // 2018
             new KoreanEventSeed("2018년_4월_남북정상회담", "3차 남북정상회담", LocalDate.of(2018, 4, 27)),
-            new KoreanEventSeed("N번방_사건", "텔레그램 N번방 사건", LocalDate.of(2018, 1, 1), LocalDate.of(2017, 1, 1), LocalDate.of(2018, 12, 31)),
+            new KoreanEventSeed("N번방_사건", "텔레그램 N번방 사건", LocalDate.of(2018, 1, 1), LocalDate.of(2017, 1, 1), LocalDate.of(2018, 12, 31), "Nth Room case"),
 
             // 2017
             new KoreanEventSeed("박근혜_대통령_탄핵", "박근혜 대통령 탄핵", LocalDate.of(2017, 3, 10)),
@@ -78,7 +78,7 @@ public final class KoreanHistorySeedData {
             new KoreanEventSeed("10·26_사건", "박정희 대통령 암살", LocalDate.of(1979, 10, 26)),
 
             // 1972
-            new KoreanEventSeed("유신_헌법", "유신헌법 발표", LocalDate.of(1972, 10, 17)),
+            new KoreanEventSeed("유신_헌법", "유신헌법 발표", LocalDate.of(1972, 10, 17), LocalDate.of(1972, 10, 17), LocalDate.of(1972, 10, 17), "Yushin Constitution"),
 
             // 1970
             new KoreanEventSeed("전태일", "전태일 분신 사건", LocalDate.of(1970, 11, 13)),

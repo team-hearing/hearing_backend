@@ -5,6 +5,7 @@ import com.example.hearing.domain.histevent.HistEvent;
 import com.example.hearing.domain.histevent.HistEventRepository;
 import com.example.hearing.domain.histevent.HistImage;
 import com.example.hearing.domain.histevent.ImageLicense;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.InputStream;
 import java.time.LocalDate;
@@ -25,7 +26,8 @@ import org.springframework.stereotype.Component;
  *   ./gradlew bootRun --args='--spring.profiles.active=seed-world'
  *
  * 데이터: src/main/resources/seed/world-events.json
- * Fallback 동일 패턴 (한글 페이지 → langlinks → en 페이지 → ko/en media-list).
+ * wikiTitle 필드가 있으면 직접 조회, 없으면 title로 opensearch 검색.
+ * 기존 이벤트 중 이미지가 없는 경우도 업데이트한다.
  */
 @Component
 @Profile("seed-world")
@@ -45,47 +47,68 @@ public class WorldHistorySeeder implements CommandLineRunner {
         log.info("로드된 세계사 시드 {}건", seeds.size());
 
         int inserted = 0;
+        int updated = 0;
         int withImage = 0;
         int withoutImage = 0;
 
         for (WorldEventSeedJson seed : seeds) {
             String displayName = seed.title();
-            // 같은 연도+이름 조합 이미 있으면 스킵
-            if (repository.existsByEventKindAndEventNameAndEventDate(
-                    EventKind.WORLD, displayName, LocalDate.of(seed.year(), 1, 1))) {
+            LocalDate eventDate = LocalDate.of(seed.year(), 1, 1);
+
+            Optional<HistEvent> existingOpt = repository.findWithImagesByKindAndNameAndDate(
+                    EventKind.WORLD, displayName, eventDate);
+
+            if (existingOpt.isPresent()) {
+                HistEvent existing = existingOpt.get();
+                if (!existing.getImages().isEmpty()) {
+                    log.debug("skip (이미지 있음): {}", displayName);
+                    withImage++;
+                    continue;
+                }
+                // 기존 이벤트이지만 이미지 없음 → 이미지 추가 시도
+                ResolvedSource src = resolve(displayName, seed.wikiTitle());
+                if (src != null) {
+                    if (src.description() != null && existing.getDescription() == null) {
+                        existing.setDescription(src.description());
+                    }
+                    if (src.imageUrl() != null) {
+                        HistImage img = buildImage(existing, displayName, src);
+                        existing.getImages().add(img);
+                        existing.setUpdatedAt(OffsetDateTime.now());
+                        repository.save(existing);
+                        withImage++;
+                        updated++;
+                        log.info("  ↳ 이미지 업데이트: {}", displayName);
+                    } else {
+                        withoutImage++;
+                        log.info("- 이미지 없음(기존): {}", displayName);
+                    }
+                } else {
+                    withoutImage++;
+                    log.info("- 위키 페이지 못 찾음(기존): {}", displayName);
+                }
                 continue;
             }
 
+            // 신규 삽입
             HistEvent event = HistEvent.builder()
                     .eventKind(EventKind.WORLD)
                     .region(seed.region())
                     .eventName(displayName)
-                    .eventDate(LocalDate.of(seed.year(), 1, 1))
-                    .startDate(LocalDate.of(seed.year(), 1, 1))
+                    .eventDate(eventDate)
+                    .startDate(eventDate)
                     .endDate(LocalDate.of(seed.year(), 12, 31))
                     .createdAt(OffsetDateTime.now())
                     .updatedAt(OffsetDateTime.now())
                     .build();
 
-            ResolvedSource src = resolve(displayName);
+            ResolvedSource src = resolve(displayName, seed.wikiTitle());
             if (src != null) {
-                if (src.description != null && !src.description.isBlank()) {
-                    event.setDescription(src.description);
+                if (src.description() != null && !src.description().isBlank()) {
+                    event.setDescription(src.description());
                 }
-                if (src.imageUrl != null) {
-                    HistImage img = HistImage.builder()
-                            .event(event)
-                            .url(src.imageUrl)
-                            .alt(displayName)
-                            .source(src.imageSourceLabel)
-                            .sourceUrl(src.pageUrl)
-                            .author("Wikipedia contributors")
-                            .license(ImageLicense.OTHER)
-                            .licenseUrl("https://commons.wikimedia.org/wiki/Commons:Licensing")
-                            .primary(true)
-                            .createdAt(OffsetDateTime.now())
-                            .build();
-                    event.getImages().add(img);
+                if (src.imageUrl() != null) {
+                    event.getImages().add(buildImage(event, displayName, src));
                     withImage++;
                 } else {
                     withoutImage++;
@@ -99,10 +122,26 @@ public class WorldHistorySeeder implements CommandLineRunner {
             inserted++;
         }
 
-        log.info("World seed 종료 — 삽입 {}건 (이미지 있음 {}, 없음 {})", inserted, withImage, withoutImage);
+        log.info("World seed 종료 — 신규 {}건, 업데이트 {}건 (이미지 있음 {}, 없음 {})",
+                inserted, updated, withImage, withoutImage);
         log.info("Seed 완료 → 애플리케이션 종료");
         int exit = org.springframework.boot.SpringApplication.exit(context, () -> 0);
         System.exit(exit);
+    }
+
+    private HistImage buildImage(HistEvent event, String displayName, ResolvedSource src) {
+        return HistImage.builder()
+                .event(event)
+                .url(src.imageUrl())
+                .alt(displayName)
+                .source(src.imageSourceLabel())
+                .sourceUrl(src.pageUrl())
+                .author("Wikipedia contributors")
+                .license(ImageLicense.OTHER)
+                .licenseUrl("https://commons.wikimedia.org/wiki/Commons:Licensing")
+                .primary(true)
+                .createdAt(OffsetDateTime.now())
+                .build();
     }
 
     private List<WorldEventSeedJson> loadSeeds() throws Exception {
@@ -113,14 +152,33 @@ public class WorldHistorySeeder implements CommandLineRunner {
         }
     }
 
-    /** KoreanHistorySeeder.resolve와 동일 fallback 적용. */
-    private ResolvedSource resolve(String displayName) {
+    /**
+     * wikiTitle 우선 직접 조회 → displayName 직접 조회 → opensearch 검색 순으로 시도.
+     * 이미지 없으면 langlinks + en 검색 + media-list fallback.
+     */
+    private ResolvedSource resolve(String displayName, String wikiTitle) {
+        // 1단계: wikiTitle or displayName으로 직접 조회
         String resolvedKoTitle = null;
-        WikipediaClient.PageSummary ko = wikipedia.getKoreanSummary(displayName).orElse(null);
-        if (ko != null) {
-            resolvedKoTitle = displayName;
-        } else {
-            Optional<String> koTitle = wikipedia.searchKoreanTopMatch(displayName);
+        WikipediaClient.PageSummary ko = null;
+
+        if (wikiTitle != null && !wikiTitle.isBlank()) {
+            ko = wikipedia.getKoreanSummary(wikiTitle).orElse(null);
+            if (ko != null) {
+                resolvedKoTitle = wikiTitle;
+                log.debug("  ↳ wikiTitle 직접 [{}]", wikiTitle);
+            }
+        }
+        if (ko == null && !displayName.equals(wikiTitle)) {
+            ko = wikipedia.getKoreanSummary(displayName).orElse(null);
+            if (ko != null) {
+                resolvedKoTitle = displayName;
+            }
+        }
+
+        // 2단계: opensearch (wikiTitle 먼저, 없으면 displayName)
+        if (ko == null) {
+            String searchQuery = (wikiTitle != null && !wikiTitle.isBlank()) ? wikiTitle : displayName;
+            Optional<String> koTitle = wikipedia.searchKoreanTopMatch(searchQuery);
             if (koTitle.isPresent()) {
                 ko = wikipedia.getKoreanSummary(koTitle.get()).orElse(null);
                 if (ko != null) {
@@ -130,6 +188,7 @@ public class WorldHistorySeeder implements CommandLineRunner {
             }
         }
 
+        // 3단계: 영문 위키 (ko 이미지 없을 때)
         WikipediaClient.PageSummary en = null;
         if (ko == null || !ko.hasImage()) {
             if (resolvedKoTitle != null) {
@@ -140,7 +199,8 @@ public class WorldHistorySeeder implements CommandLineRunner {
                 }
             }
             if (en == null) {
-                Optional<String> enTitle = wikipedia.searchEnglishTopMatch(displayName);
+                String enQuery = (wikiTitle != null && !wikiTitle.isBlank()) ? wikiTitle : displayName;
+                Optional<String> enTitle = wikipedia.searchEnglishTopMatch(enQuery);
                 if (enTitle.isPresent()) {
                     en = wikipedia.getEnglishSummary(enTitle.get()).orElse(null);
                     if (en != null) log.info("  ↳ en 검색 [{}] for {}", enTitle.get(), displayName);
@@ -153,6 +213,7 @@ public class WorldHistorySeeder implements CommandLineRunner {
         boolean koHasImg = ko != null && ko.hasImage();
         boolean enHasImg = en != null && en.hasImage();
 
+        // 4단계: summary 이미지 없으면 media-list
         String mediaImageUrl = null;
         String mediaPageUrl = null;
         String mediaSourceLabel = null;
@@ -204,5 +265,6 @@ public class WorldHistorySeeder implements CommandLineRunner {
 
     private record ResolvedSource(String description, String pageUrl, String imageUrl, String imageSourceLabel) {}
 
-    public record WorldEventSeedJson(int year, String title, String region) {}
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record WorldEventSeedJson(int year, String title, String region, String wikiTitle) {}
 }
