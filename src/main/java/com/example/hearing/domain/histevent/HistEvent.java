@@ -9,6 +9,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -69,6 +70,7 @@ public class HistEvent {
 
     // BatchSize로 N+1 회피하면서 두 컬렉션을 별도 쿼리로 페치 → MultipleBagFetchException 회피
     @OneToMany(mappedBy = "event", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("sortOrder ASC, imageId ASC")
     @BatchSize(size = 50)
     @Builder.Default
     private List<HistImage> images = new ArrayList<>();

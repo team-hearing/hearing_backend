@@ -41,6 +41,16 @@ management:
       exposure:
         include: health,info
 
+hearing:
+  archives:
+    # data.go.kr "국가기록원 기록물 오픈 API" 신청 후 발급된 키
+    # 미설정 시 국가기록원 fallback 비활성화 (Wikimedia Commons까지만 시도)
+    service-key: ${ARCHIVES_API_KEY:}
+  admin:
+    # 관리자 쓰기 API용 Bearer 토큰. 미설정 시 토큰 검사 건너뜀 (개발 편의).
+    # 운영 배포 시 반드시 ADMIN_TOKEN 환경변수로 설정할 것.
+    token: ${ADMIN_TOKEN:}
+
 ---
 spring:
   config:

@@ -63,6 +63,10 @@ public class HistImage {
     @Builder.Default
     private boolean primary = false;
 
+    @Column(name = "sort_order", nullable = false)
+    @Builder.Default
+    private int sortOrder = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 }

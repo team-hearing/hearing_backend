@@ -63,7 +63,8 @@ public record HistEventResponse(
             String sourceUrl,
             String author,
             ImageLicense license,
-            String licenseUrl
+            String licenseUrl,
+            int sortOrder
     ) {
         public static ImageMetaResponse from(HistImage i) {
             return new ImageMetaResponse(
@@ -74,7 +75,8 @@ public record HistEventResponse(
                     i.getSourceUrl(),
                     i.getAuthor(),
                     i.getLicense(),
-                    i.getLicenseUrl()
+                    i.getLicenseUrl(),
+                    i.getSortOrder()
             );
         }
     }
