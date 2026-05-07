@@ -42,6 +42,8 @@ management:
         include: health,info
 
 hearing:
+  cors:
+    allowed-origins: ${HEARING_CORS_ALLOWED_ORIGINS:http://localhost:3000,https://hearing-frontend.vercel.app,http://hearing-history.ddns.net,https://hearing-history.ddns.net}
   archives:
     # data.go.kr "국가기록원 기록물 오픈 API" 신청 후 발급된 키
     # 미설정 시 국가기록원 fallback 비활성화 (Wikimedia Commons까지만 시도)
